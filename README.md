@@ -1,39 +1,90 @@
-# ![nfcore/test-datasets](docs/images/test-datasets_logo.png)
+# spatialmsi test data
 
-Test data to be used for automated testing with the nf-core pipelines
+Test data for the `nf-core/spatialmsi` pipeline (Mass Spectrometry Imaging).
 
-> ⚠️ **Do not merge your test data to `master`! Each pipeline has a dedicated branch (and a special one for modules)**
+## Contents
 
-## Introduction
+Eight small imzML/ibd pairs, subsampled from real MALDI-FTICR MSI acquisitions
+(SolariX, three matrices: FMP10, FMP10-2, DHB, NEDC), two sections per matrix (four for FMP10)
+so cross-section steps (m/z harmonisation, inter-normalisation, outlier
+detection) are exercised, not just single-section processing.
 
-nf-core is a collection of high quality Nextflow pipelines. This repository contains various files for CI and unit testing of nf-core pipelines and infrastructure.
+| File stem            | Matrix  | Polarity | Pixel size | Grid  | Peaks/pixel |
+| --------------------- | ------- | -------- | ---------- | ----- | ----------- |
+| `FMP10_01_30_30`       | FMP10   | positive | 150 µm     | 30×30 | 800         |
+| `FMP10_02_30_30`       | FMP10   | positive | 150 µm     | 30×30 | 800         |
+| `FMP10-2_01_30_30`     | FMP10-2 | positive | 150 µm     | 30×30 | 800         |
+| `FMP10-2_02_30_30`     | FMP10-2 | positive | 150 µm     | 30×30 | 800         |
+| `DHB_01_30_30`         | DHB     | positive | 150 µm     | 30×30 | 800         |
+| `DHB_02_30_30`         | DHB     | positive | 150 µm     | 30×30 | 800         |
+| `NEDC_01_30_30`        | NEDC    | negative | 150 µm     | 30×30 | 800         |
+| `NEDC_02_30_30`        | NEDC    | negative | 150 µm     | 30×30 | 800         |
 
-The principle for nf-core test data is as small as possible, as large as necessary. Please see the [guidelines](https://nf-co.re/docs/contributing/test_data_guidelines) for more detailed information. Always ask for guidance on the [nf-core slack](https://nf-co.re/join) before adding new test data.
+Each `.imzML` carries all acquisition metadata the pipeline auto-detects:
+processed/centroid mode, FTICR instrument CV term, 150 µm pixel size, and the
+correct polarity for its matrix. Each `.ibd` is 8,640,016 bytes
+(900 pixels × 800 peaks × 12 bytes + 16-byte UUID header) — real peak data
+(sorted m/z, finite intensities), not synthetic.
 
-## Documentation
+`testdata/subsample_imzml.py` is the generator script used to produce these files from
+the full-size source acquisitions (~500–590 MB `.ibd` each), included here so
+the dataset is reproducible and so new subsamples can be produced the same way
+in future.
 
-nf-core/test-datasets comes with documentation in the `docs/` directory:
+## How these were generated
 
-1.  [Add a new test dataset](https://github.com/nf-core/test-datasets/blob/master/docs/ADD_NEW_DATA.md)
-2.  [Use an existing test dataset](https://github.com/nf-core/test-datasets/blob/master/docs/USE_EXISTING_DATA.md)
+Source files were the full-resolution 150 µm imzML/ibd pairs (e.g. `20260320_SpatialMultiomics_FMP10_150um_s01.imzML`).
 
-## Downloading test data
-
-Due the large number of large files in this repository for each pipeline, we highly recommend cloning only the branches you would use.
+Each output file was produced with a **spatial crop + peak thinning**:
 
 ```bash
-git clone <url> --single-branch --branch <pipeline/modules/branch_name>
+python testdata/subsample_imzml.py \
+    --input  <source>.imzML \
+    --output <matrix>_<section>_30_30.imzML \
+    --center-crop 30 30 \
+    --top-k-peaks 800 \
+    --polarity <positive|negative>   # see table above; matches config/samples.csv
 ```
 
-To subsequently clone other branches[^1]
+- `--center-crop 30 30` keeps a 900-pixel window centred on the acquisition —
+  a real spatial crop (not a random pixel subset), so tissue masking and
+  section labelling still have real structure to work with.
+- `--top-k-peaks 800` keeps the 800 most intense peaks per pixel. FTICR data is
+  extremely peak-dense (~8,000–9,000 peaks/pixel in the source), so the file
+  size is dominated by peaks-per-pixel, not pixel count — cropping alone
+  cannot shrink a 500+ MB `.ibd` to a usable test size without also thinning
+  the spectra. Peaks kept are real (highest-intensity), not synthetic.
+- `--polarity` **must be set explicitly per matrix.** The Rule 0b source files
+  did not carry a polarity CV term, so the tool stamps one in. Positive:
+  FMP10, FMP10-2, DHB. Negative: NEDC. **Do not derive this order by hand** —
+  a manual per-file loop previously swapped the DHB/NEDC polarities; verify
+  against `config/samples.csv` in the main pipeline repo before regenerating.
+
+To regenerate or produce a new crop:
 
 ```bash
-git remote set-branches --add origin [remote-branch]
-git fetch
+python testdata/subsample_imzml.py --input <source>.imzML --output <name>.imzML \
+    --center-crop 30 30 --top-k-peaks 800 --polarity positive
 ```
 
-## Support
+Run `python testdata/subsample_imzml.py --help` for all options (`--bbox` for a precise
+region in original coordinates, `--stride` for a coarse whole-image
+downsample, `--mz-range` to restrict to an m/z window).
 
-For further information or help, don't hesitate to get in touch on our [Slack organisation](https://nf-co.re/join/slack) (a tool for instant messaging).
+## Verifying a file
 
-[^1]: From [stackoverflow](https://stackoverflow.com/a/60846265/11502856)
+```python
+from pyimzml.ImzMLParser import ImzMLParser
+p = ImzMLParser("testdata/FMP10_01_30_30.imzML")
+print(len(p.coordinates))          # 900
+mz, intens = p.getspectrum(0)
+print(len(mz))                     # 800
+```
+
+## Source
+
+Derived from real MALDI-FTICR MSI acquisitions (SolariX, Uppsala University
+Spatial MS Unit), subsampled for CI/test use per the
+[nf-core test data guidelines](https://nf-co.re/docs/contributing/test_data_guidelines)
+(as small as possible, as large as necessary). Not biologically meaningful at
+this size/crop — for pipeline structural/integration testing only.
