@@ -1,0 +1,3 @@
+sample,imzml,ibd,polarity,checksums,coi
+FMP10_01,https://raw.githubusercontent.com/NBISweden/test-datasets/spatialmsi/testdata/FMP10_01_30_30.imzML,https://raw.githubusercontent.com/NBISweden/test-datasets/spatialmsi/testdata/FMP10_01_30_30.ibd,positive,,
+NEDC_01,https://raw.githubusercontent.com/NBISweden/test-datasets/spatialmsi/testdata/NEDC_01_30_30.imzML,https://raw.githubusercontent.com/NBISweden/test-datasets/spatialmsi/testdata/NEDC_01_30_30.ibd,negative,,
